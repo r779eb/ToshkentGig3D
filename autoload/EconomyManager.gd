@@ -43,6 +43,7 @@ func subtract_cash(amount: float, reason: String) -> bool:
 		return false
 
 	if cash < amount:
+		pass
 var taken := cash
 cash = 0.0
 cash_changed.emit(cash)
@@ -90,6 +91,7 @@ func register_order_completed() -> bool:
 	return false
 
 func _log_transaction(type: String, amount: float, reason: String) -> void:
+	pass
 var entry := {
 "type": type,
 "amount": amount,

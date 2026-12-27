@@ -39,9 +39,11 @@ func purchase(product_id: String) -> void:
 
 	if not _plugin_available:
 		if OS.is_debug_build() and ALLOW_TEST_PURCHASES:
+			pass
 var debug_token := "debug_%s_%d" % [product_id, Time.get_ticks_usec()]
 verify_and_apply_purchase(product_id, debug_token, true)
 else:
+	pass
 purchase_failed.emit(product_id, "Google Play Billing mavjud emas")
 return
 
@@ -64,19 +66,24 @@ var meta: Dictionary = PRODUCT_CATALOG[product_id]
 var p_type: String = str(meta.get("type", ""))
 
 match p_type:
+	pass
 "consumable":
 var coins_amt := int(meta.get("coins", 0))
 if coins_amt > 0:
+	pass
 EconomyManager.add_coins(coins_amt)
 "non_consumable":
 if product_id == "remove_ads":
+	pass
 ads_removed = true
 if not purchased_products.has(product_id):
+	pass
 purchased_products.append(product_id)
 "subscription":
 var days := int(meta.get("days", 7))
 EconomyManager.activate_vip(days * 86400)
 if not purchased_products.has(product_id):
+	pass
 purchased_products.append(product_id)
 
 purchase_completed.emit(product_id, purchase_token)
@@ -101,13 +108,18 @@ func load_save_snapshot(data: Dictionary) -> void:
 	purchased_products.clear()
 var raw_ids = data.get("purchased_products", [])
 if typeof(raw_ids) == TYPE_ARRAY:
+	pass
 for item in raw_ids:
+	pass
 var pid := str(item)
 if PRODUCT_CATALOG.has(pid) and not purchased_products.has(pid):
+	pass
 purchased_products.append(pid)
 
 _processed_tokens.clear()
 var raw_tokens = data.get("processed_tokens", {})
 if typeof(raw_tokens) == TYPE_DICTIONARY:
+	pass
 for tok in raw_tokens.keys():
+	pass
 _processed_tokens[str(tok)] = str(raw_tokens[tok])

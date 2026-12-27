@@ -21,6 +21,7 @@ func _ready() -> void:
 	call_deferred("load_game")
 
 func save_game() -> void:
+	pass
 var data := {
 "version": SAVE_VERSION,
 "saved_at_unix": Time.get_unix_time_from_system(),
@@ -35,6 +36,7 @@ var data := {
 var json_string := JSON.stringify(data, "\t")
 var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 if file == null:
+	pass
 push_warning("SaveManager: saqlash uchun fayl ochib bo'lmadi: %s" % FileAccess.get_open_error())
 return
 file.store_string(json_string)
@@ -47,6 +49,7 @@ func load_game() -> void:
 
 var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
 if file == null:
+	pass
 load_failed.emit("Fayl ochilmadi: %s" % FileAccess.get_open_error())
 return
 
@@ -55,33 +58,43 @@ file.close()
 
 var parse_result := JSON.parse_string(content)
 if parse_result == null or typeof(parse_result) != TYPE_DICTIONARY:
+	pass
 load_failed.emit("JSON noto'g'ri formatda")
 return
 
 var data: Dictionary = parse_result
 var save_version: int = int(data.get("version", 0))
 if save_version != SAVE_VERSION:
+	pass
 load_failed.emit("Save versiyasi mos emas: %d" % save_version)
 return
 
 if data.has("wallet") and typeof(data["wallet"]) == TYPE_DICTIONARY:
+	pass
 EconomyManager.load_wallet_snapshot(data["wallet"])
 
 if data.has("player_stats") and typeof(data["player_stats"]) == TYPE_DICTIONARY:
+	pass
 for key in data["player_stats"].keys():
+	pass
 GameState.player_stats[key] = data["player_stats"][key]
 
 if data.has("car_condition") and typeof(data["car_condition"]) == TYPE_DICTIONARY:
+	pass
 for key in data["car_condition"].keys():
+	pass
 GameState.car_condition[key] = data["car_condition"][key]
 
 if data.has("day_time_hours"):
+	pass
 GameState.day_time_hours = float(data["day_time_hours"])
 
 if data.has("daily_reward") and typeof(data["daily_reward"]) == TYPE_DICTIONARY:
+	pass
 DailyRewardManager.load_save_snapshot(data["daily_reward"])
 
 if data.has("iap") and typeof(data["iap"]) == TYPE_DICTIONARY:
+	pass
 IAPManager.load_save_snapshot(data["iap"])
 
 game_loaded.emit()
@@ -93,6 +106,7 @@ func export_backup() -> String:
 
 var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
 if src == null:
+	pass
 push_warning("Backup: source fayl ochilmadi")
 return ""
 var content := src.get_as_text()
@@ -100,6 +114,7 @@ src.close()
 
 var dst := FileAccess.open(BACKUP_EXPORT_PATH, FileAccess.WRITE)
 if dst == null:
+	pass
 push_warning("Backup: destination fayl ochilmadi")
 return ""
 dst.store_string(content)

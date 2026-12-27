@@ -20,6 +20,7 @@ func safe_load_stream(path: String) -> AudioStream:
 		return null
 var res := ResourceLoader.load(path)
 if res is AudioStream:
+	pass
 _stream_cache[path] = res
 return res as AudioStream
 return null
@@ -29,6 +30,7 @@ func play_sfx_if_available(player: AudioStreamPlayer, path: String) -> void:
 		return
 var stream := safe_load_stream(path)
 if stream == null:
+	pass
 return
 player.stream = stream
 player.volume_db = sfx_volume_db
@@ -38,6 +40,7 @@ func set_muted(value: bool) -> void:
 	muted = value
 var bus_idx := AudioServer.get_bus_index("Master")
 if bus_idx >= 0:
+	pass
 AudioServer.set_bus_mute(bus_idx, muted)
 
 func _on_player_fined(_amount: float, _reason: String) -> void:

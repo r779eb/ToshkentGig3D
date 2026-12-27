@@ -43,7 +43,9 @@ _streak_day = (_streak_day + 1) % REWARD_TABLE.size()
 _reward_ready = false
 
 if Engine.has_singleton("SaveManager") or SaveManager != null:
+	pass
 if SaveManager.has_method("save_game"):
+	pass
 SaveManager.call("save_game")
 return true
 
@@ -54,16 +56,21 @@ func get_save_snapshot() -> Dictionary:
 	}
 
 func load_save_snapshot(data: Dictionary) -> void:
+	pass
 var raw_day = data.get("streak_day", data.get("current_streak", 0))
 if typeof(raw_day) == TYPE_INT or typeof(raw_day) == TYPE_FLOAT:
+	pass
 _streak_day = clamp(int(raw_day), 0, REWARD_TABLE.size() - 1)
 else:
+	pass
 _streak_day = 0
 
 var raw_ts = data.get("last_claim_unix", 0)
 if typeof(raw_ts) == TYPE_INT or typeof(raw_ts) == TYPE_FLOAT:
+	pass
 _last_claim_unix = max(0, int(raw_ts))
 else:
+	pass
 _last_claim_unix = 0
 
 _refresh_reward_ready()
