@@ -1,0 +1,39 @@
+config_version=5
+
+[application]
+
+config/name="Toshkent Shahar Hayoti"
+config/description="ToshkentGig3D — taksi, chaqiruv va dostavka simulyatori"
+run/main_scene="res://scenes/MainWorld.tscn"
+config/features=PackedStringArray("4.2", "Mobile")
+boot_splash/bg_color=Color(0.05, 0.05, 0.08, 1)
+config/icon="res://icon.svg"
+
+[autoload]
+
+GameState="*res://autoload/GameState.gd"
+EconomyManager="*res://autoload/EconomyManager.gd"
+AdManager="*res://autoload/AdManager.gd"
+SaveManager="*res://autoload/SaveManager.gd"
+DailyRewardManager="*res://autoload/DailyRewardManager.gd"
+IAPManager="*res://autoload/IAPManager.gd"
+SoundManager="*res://autoload/SoundManager.gd"
+
+[display]
+
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/stretch/mode="canvas_items"
+window/handheld/orientation="portrait"
+
+[physics]
+
+3d/default_gravity=9.8
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_environment="res://default_env.tres"
