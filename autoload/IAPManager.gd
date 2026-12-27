@@ -39,9 +39,9 @@ func purchase(product_id: String) -> void:
 
         if not _plugin_available:
             if OS.is_debug_build() and ALLOW_TEST_PURCHASES:
-        var debug_token := "debug_%s_%d" % [product_id, Time.get_ticks_usec()]
-        verify_and_apply_purchase(product_id, debug_token, true)
-    else:
+                var debug_token := "debug_%s_%d" % [product_id, Time.get_ticks_usec()]
+                verify_and_apply_purchase(product_id, debug_token, true)
+            else:
         purchase_failed.emit(product_id, "Google Play Billing mavjud emas")
         return
 

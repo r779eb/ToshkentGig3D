@@ -72,8 +72,8 @@ func load_game() -> void:
                                 GameState.player_stats[key] = data["player_stats"][key]
 
                                 if data.has("car_condition") and typeof(data["car_condition"]) == TYPE_DICTIONARY:
-                                    for key in data["car_condition"].keys():
-                                        GameState.car_condition[key] = data["car_condition"][key]
+                                    for cond_key in data["car_condition"].keys():
+                                        GameState.car_condition[cond_key] = data["car_condition"][cond_key]
 
                                         if data.has("day_time_hours"):
                                             GameState.day_time_hours = float(data["day_time_hours"])
