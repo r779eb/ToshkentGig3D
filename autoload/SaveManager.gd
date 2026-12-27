@@ -13,16 +13,14 @@ var autosave_interval: float = 60.0
 var _autosave_timer: Timer
 
 func _ready() -> void:
-	pass
-_autosave_timer = Timer.new()
-_autosave_timer.wait_time = autosave_interval
-_autosave_timer.autostart = true
-_autosave_timer.timeout.connect(save_game)
-add_child(_autosave_timer)
-call_deferred("load_game")
+	_autosave_timer = Timer.new()
+	_autosave_timer.wait_time = autosave_interval
+	_autosave_timer.autostart = true
+	_autosave_timer.timeout.connect(save_game)
+	add_child(_autosave_timer)
+	call_deferred("load_game")
 
 func save_game() -> void:
-	pass
 var data := {
 "version": SAVE_VERSION,
 "saved_at_unix": Time.get_unix_time_from_system(),
@@ -44,9 +42,8 @@ file.close()
 game_saved.emit()
 
 func load_game() -> void:
-	pass
-if not FileAccess.file_exists(SAVE_PATH):
-return
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
 
 var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
 if file == null:
@@ -90,10 +87,9 @@ IAPManager.load_save_snapshot(data["iap"])
 game_loaded.emit()
 
 func export_backup() -> String:
-	pass
-save_game()
-if not FileAccess.file_exists(SAVE_PATH):
-return ""
+	save_game()
+	if not FileAccess.file_exists(SAVE_PATH):
+		return ""
 
 var src := FileAccess.open(SAVE_PATH, FileAccess.READ)
 if src == null:
@@ -112,6 +108,5 @@ dst.close()
 return ProjectSettings.globalize_path(BACKUP_EXPORT_PATH)
 
 func reset_save() -> void:
-	pass
-if FileAccess.file_exists(SAVE_PATH):
-DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))

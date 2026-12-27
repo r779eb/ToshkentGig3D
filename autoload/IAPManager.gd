@@ -22,26 +22,23 @@ var _billing_plugin: Object = null
 var _plugin_available: bool = false
 
 func _ready() -> void:
-	pass
-_detect_billing_plugin()
+	_detect_billing_plugin()
 
 func _detect_billing_plugin() -> void:
-	pass
-if Engine.has_singleton("GodotAndroidBilling"):
-_billing_plugin = Engine.get_singleton("GodotAndroidBilling")
-_plugin_available = true
-else:
-_billing_plugin = null
-_plugin_available = false
+	if Engine.has_singleton("GodotAndroidBilling"):
+		_billing_plugin = Engine.get_singleton("GodotAndroidBilling")
+		_plugin_available = true
+	else:
+		_billing_plugin = null
+		_plugin_available = false
 
 func purchase(product_id: String) -> void:
-	pass
-if not PRODUCT_CATALOG.has(product_id):
-purchase_failed.emit(product_id, "Noma'lum mahsulot")
-return
+	if not PRODUCT_CATALOG.has(product_id):
+		purchase_failed.emit(product_id, "Noma'lum mahsulot")
+		return
 
-if not _plugin_available:
-if OS.is_debug_build() and ALLOW_TEST_PURCHASES:
+	if not _plugin_available:
+		if OS.is_debug_build() and ALLOW_TEST_PURCHASES:
 var debug_token := "debug_%s_%d" % [product_id, Time.get_ticks_usec()]
 verify_and_apply_purchase(product_id, debug_token, true)
 else:
@@ -52,18 +49,17 @@ return
 purchase_failed.emit(product_id, "Billing oqimi hali yakunlanmagan")
 
 func verify_and_apply_purchase(product_id: String, purchase_token: String, signature_valid: bool) -> bool:
-	pass
-if not PRODUCT_CATALOG.has(product_id):
-purchase_failed.emit(product_id, "Noma'lum mahsulot")
-return false
-if not signature_valid or purchase_token.is_empty():
-purchase_failed.emit(product_id, "Xarid tokeni tasdiqlanmadi")
-return false
-if _processed_tokens.has(purchase_token):
-purchase_failed.emit(product_id, "Takroriy xarid tokeni")
-return false
+	if not PRODUCT_CATALOG.has(product_id):
+		purchase_failed.emit(product_id, "Noma'lum mahsulot")
+		return false
+	if not signature_valid or purchase_token.is_empty():
+		purchase_failed.emit(product_id, "Xarid tokeni tasdiqlanmadi")
+		return false
+	if _processed_tokens.has(purchase_token):
+		purchase_failed.emit(product_id, "Takroriy xarid tokeni")
+		return false
 
-_processed_tokens[purchase_token] = product_id
+	_processed_tokens[purchase_token] = product_id
 var meta: Dictionary = PRODUCT_CATALOG[product_id]
 var p_type: String = str(meta.get("type", ""))
 
@@ -87,25 +83,22 @@ purchase_completed.emit(product_id, purchase_token)
 return true
 
 func restore_purchases() -> void:
-	pass
-if not _plugin_available or _billing_plugin == null:
-purchases_restored.emit(purchased_products.duplicate())
-return
-# Plugin query_purchases_response() callback'i orqali non_consumable/subscription tiklanadi.
-purchases_restored.emit(purchased_products.duplicate())
+	if not _plugin_available or _billing_plugin == null:
+		purchases_restored.emit(purchased_products.duplicate())
+		return
+	# Plugin query_purchases_response() callback'i orqali non_consumable/subscription tiklanadi.
+	purchases_restored.emit(purchased_products.duplicate())
 
 func get_save_snapshot() -> Dictionary:
-	pass
-return {
-"ads_removed": ads_removed,
-"purchased_products": purchased_products.duplicate(),
-"processed_tokens": _processed_tokens.duplicate(),
-}
+	return {
+	"ads_removed": ads_removed,
+	"purchased_products": purchased_products.duplicate(),
+	"processed_tokens": _processed_tokens.duplicate(),
+	}
 
 func load_save_snapshot(data: Dictionary) -> void:
-	pass
-ads_removed = bool(data.get("ads_removed", false))
-purchased_products.clear()
+	ads_removed = bool(data.get("ads_removed", false))
+	purchased_products.clear()
 var raw_ids = data.get("purchased_products", [])
 if typeof(raw_ids) == TYPE_ARRAY:
 for item in raw_ids:

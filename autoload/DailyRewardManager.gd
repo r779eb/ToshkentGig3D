@@ -11,30 +11,26 @@ var _last_claim_unix: int = 0
 var _reward_ready: bool = true
 
 func _ready() -> void:
-	pass
-_refresh_reward_ready()
+	_refresh_reward_ready()
 
 func _refresh_reward_ready() -> void:
-	pass
-if _last_claim_unix <= 0:
-_reward_ready = true
-return
+	if _last_claim_unix <= 0:
+		_reward_ready = true
+		return
 var now := int(Time.get_unix_time_from_system())
 _reward_ready = (now - _last_claim_unix) >= SECONDS_PER_DAY
 
 func can_claim_today() -> bool:
-	pass
-_refresh_reward_ready()
-return _reward_ready
+	_refresh_reward_ready()
+	return _reward_ready
 
 func claim_reward() -> bool:
-	pass
-_refresh_reward_ready()
-if not _reward_ready:
-return false
+	_refresh_reward_ready()
+	if not _reward_ready:
+		return false
 
-if _streak_day < 0 or _streak_day >= REWARD_TABLE.size():
-_streak_day = 0
+	if _streak_day < 0 or _streak_day >= REWARD_TABLE.size():
+		_streak_day = 0
 
 var reward: int = REWARD_TABLE[_streak_day]
 var day_number: int = _streak_day + 1
@@ -52,14 +48,12 @@ SaveManager.call("save_game")
 return true
 
 func get_save_snapshot() -> Dictionary:
-	pass
-return {
-"streak_day": _streak_day,
-"last_claim_unix": _last_claim_unix,
-}
+	return {
+	"streak_day": _streak_day,
+	"last_claim_unix": _last_claim_unix,
+	}
 
 func load_save_snapshot(data: Dictionary) -> void:
-	pass
 var raw_day = data.get("streak_day", data.get("current_streak", 0))
 if typeof(raw_day) == TYPE_INT or typeof(raw_day) == TYPE_FLOAT:
 _streak_day = clamp(int(raw_day), 0, REWARD_TABLE.size() - 1)
