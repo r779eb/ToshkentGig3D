@@ -22,9 +22,11 @@ var _billing_plugin: Object = null
 var _plugin_available: bool = false
 
 func _ready() -> void:
+	pass
 _detect_billing_plugin()
 
 func _detect_billing_plugin() -> void:
+	pass
 if Engine.has_singleton("GodotAndroidBilling"):
 _billing_plugin = Engine.get_singleton("GodotAndroidBilling")
 _plugin_available = true
@@ -33,6 +35,7 @@ _billing_plugin = null
 _plugin_available = false
 
 func purchase(product_id: String) -> void:
+	pass
 if not PRODUCT_CATALOG.has(product_id):
 purchase_failed.emit(product_id, "Noma'lum mahsulot")
 return
@@ -49,6 +52,7 @@ return
 purchase_failed.emit(product_id, "Billing oqimi hali yakunlanmagan")
 
 func verify_and_apply_purchase(product_id: String, purchase_token: String, signature_valid: bool) -> bool:
+	pass
 if not PRODUCT_CATALOG.has(product_id):
 purchase_failed.emit(product_id, "Noma'lum mahsulot")
 return false
@@ -83,6 +87,7 @@ purchase_completed.emit(product_id, purchase_token)
 return true
 
 func restore_purchases() -> void:
+	pass
 if not _plugin_available or _billing_plugin == null:
 purchases_restored.emit(purchased_products.duplicate())
 return
@@ -90,6 +95,7 @@ return
 purchases_restored.emit(purchased_products.duplicate())
 
 func get_save_snapshot() -> Dictionary:
+	pass
 return {
 "ads_removed": ads_removed,
 "purchased_products": purchased_products.duplicate(),
@@ -97,6 +103,7 @@ return {
 }
 
 func load_save_snapshot(data: Dictionary) -> void:
+	pass
 ads_removed = bool(data.get("ads_removed", false))
 purchased_products.clear()
 var raw_ids = data.get("purchased_products", [])
