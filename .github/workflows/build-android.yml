@@ -16,6 +16,7 @@ jobs:
         uses: chickensoft-games/setup-godot@v2
         with:
           version: 4.2.2
+          mono: false
           export-templates: true
 
       - name: Prepare build directory
@@ -23,6 +24,14 @@ jobs:
 
       - name: Import project resources (headless)
         run: godot --headless --import --quit
+
+      - name: Generate temporary debug keystore
+        run: |
+          mkdir -p build
+          keytool -genkeypair -v -keystore build/debug.keystore \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Export Android APK (debug/test)
         run: godot --headless --export-debug "Android" build/ToshkentGig3D.apk
