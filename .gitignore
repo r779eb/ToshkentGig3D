@@ -1,0 +1,25 @@
+# Godot generated files
+.godot/
+.import/
+export.cfg
+export_credentials.cfg
+
+# Build outputs
+build/
+*.apk
+*.aab
+
+# Android signing
+keystore/
+*.keystore
+*.jks
+
+# Gradle
+.gradle/
+android/.gradle/
+
+# IDE and OS
+.DS_Store
+*.tmp
+.idea/
+.vscode/
