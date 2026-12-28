@@ -1,164 +1,148 @@
 extends Node
-## PassengerCallMode — ilova orqali chaqiruv, ETA tezlashtirish va narx tasdiqlash.
+## PassengerCallMode — xaritada nuqta belgilab taksi chaqirish,
+## kutish davrida mini-hodisalar (narx o'zgarishi, bekor qilish, VIP tezlashtirish).
 
-enum CallState { IDLE, WAITING_FOR_TAXI, PRICE_CONFIRM_PENDING, IN_RIDE }
-
-const EVENT_CHECK_INTERVAL := 5.0
-
-signal call_accepted(pickup: Vector3, dropoff: Vector3, fare: float, eta_sec: float)
-signal price_change_proposed(old_price: float, new_price: float)
-signal waiting_event_triggered(event_name: String, payload: Dictionary)
-signal call_completed(fare: float)
+signal call_point_selection_requested()
+signal taxi_called(pickup_pos: Vector3, destination_pos: Vector3, estimated_price: float)
+signal waiting_started(eta_seconds: float)
+signal waiting_event_triggered(event_type: String, data: Dictionary)
+signal taxi_arrived()
 signal call_cancelled(reason: String)
 
-var current_state: CallState = CallState.IDLE
-var active_call: Dictionary = {}
-var vip_speedup_used: bool = false
+enum CallState { IDLE, SELECTING_POINT, WAITING_FOR_TAXI }
 
-var _current_price: float = 0.0
-var _pending_price: float = 0.0
-var _pickup_position: Vector3 = Vector3.ZERO
-var _destination_position: Vector3 = Vector3.ZERO
+var current_state: int = CallState.IDLE
+var is_active: bool = false
+
+var _pickup_position: Vector3
+var _destination_position: Vector3
+var _base_eta_seconds: float = 0.0
 var _remaining_eta: float = 0.0
-var _payout_sent: bool = false
-var _switching_mode_internally: bool = false
-
+var _current_price: float = 0.0
 var _event_timer: Timer
+var _vip_speedup_used: bool = false
+
+const BASE_ETA_SECONDS := 180.0 # 3 daqiqa
+const VIP_SPEEDUP_FACTOR := 0.4 # VIP tezlashtirsa, qolgan vaqt shuncha ulushga tushadi
+const EVENT_CHECK_INTERVAL := 20.0
+const PRICE_SURGE_CHANCE := 0.25
+const CANCEL_CHANCE := 0.1
 
 func _ready() -> void:
-if GameState.has_signal("mode_changed") and not GameState.mode_changed.is_connected(_on_mode_changed):
-GameState.mode_changed.connect(_on_mode_changed)
-if AdManager.has_signal("rewarded_ad_completed") and not AdManager.rewarded_ad_completed.is_connected(_on_rewarded_ad_completed):
-AdManager.rewarded_ad_completed.connect(_on_rewarded_ad_completed)
-
-_event_timer = Timer.new()
-_event_timer.wait_time = EVENT_CHECK_INTERVAL
-_event_timer.timeout.connect(_maybe_trigger_event)
-add_child(_event_timer)
+	GameState.mode_changed.connect(_on_mode_changed)
+	AdManager.rewarded_ad_completed.connect(_on_rewarded_ad_completed)
+	_event_timer = Timer.new()
+	_event_timer.wait_time = EVENT_CHECK_INTERVAL
+	_event_timer.timeout.connect(_maybe_trigger_event)
+	add_child(_event_timer)
 
 func _on_mode_changed(new_mode: int, _old_mode: int) -> void:
-if _switching_mode_internally:
-return
-if new_mode != GameState.Mode.PASSENGER and current_state != CallState.IDLE:
-_reset_call()
+	is_active = (new_mode == GameState.Mode.PASSENGER)
+	if not is_active:
+		_reset_call()
 
-func confirm_call(pickup: Vector3, destination: Vector3, surge_multiplier: float = 1.25, eta_sec: float = 180.0) -> bool:
-if current_state != CallState.IDLE:
-return false
-if not pickup.is_finite() or not destination.is_finite() or pickup.distance_to(destination) < 5.0:
-call_cancelled.emit("noto'g'ri_koordinata")
-return false
+func begin_point_selection() -> void:
+	if not is_active:
+		return
+	current_state = CallState.SELECTING_POINT
+	call_point_selection_requested.emit()
 
-_reset_call()
-_pickup_position = pickup
-_destination_position = destination
-_remaining_eta = max(15.0, eta_sec)
+func confirm_call(pickup_pos: Vector3, destination_pos: Vector3) -> void:
+	if current_state != CallState.SELECTING_POINT:
+		return
 
-var dist_km := max(0.6, pickup.distance_to(destination) / 1000.0)
-_current_price = max(30.0, dist_km * 48.0 * clamp(surge_multiplier, 1.0, 2.5))
-_pending_price = _current_price
+	_pickup_position = pickup_pos
+	_destination_position = destination_pos
 
-active_call = {
-"pickup": pickup,
-"destination": destination,
-"fare": _current_price,
-"boarded": false,
-}
-current_state = CallState.WAITING_FOR_TAXI
-_event_timer.start()
+	var distance_km: float = pickup_pos.distance_to(destination_pos) / 1000.0
+	distance_km = max(distance_km, 0.5)
+	_current_price = 4000.0 * distance_km
 
-_switching_mode_internally = true
-GameState.switch_mode(GameState.Mode.PASSENGER)
-_switching_mode_internally = false
+	_vip_speedup_used = false
+	_base_eta_seconds = BASE_ETA_SECONDS
+	_remaining_eta = _base_eta_seconds
 
-call_accepted.emit(pickup, destination, _current_price, _remaining_eta)
-return true
+	taxi_called.emit(_pickup_position, _destination_position, _current_price)
+	_start_waiting()
 
-func speed_up_with_ad() -> void:
-if current_state != CallState.WAITING_FOR_TAXI:
-return
-AdManager.show_rewarded_ad(AdManager.REWARD_EXTRA_TIME)
+func _start_waiting() -> void:
+	current_state = CallState.WAITING_FOR_TAXI
+	waiting_started.emit(_remaining_eta)
+	_event_timer.start()
+	set_process(true)
 
-func _on_rewarded_ad_completed(ad_type: String) -> void:
-if ad_type != AdManager.REWARD_EXTRA_TIME:
-return
-if current_state != CallState.WAITING_FOR_TAXI:
-return
-_remaining_eta = max(10.0, _remaining_eta - 60.0)
-waiting_event_triggered.emit("reklama_tezlashtirildi", {"new_eta": _remaining_eta})
+func _process(delta: float) -> void:
+	if current_state != CallState.WAITING_FOR_TAXI:
+		set_process(false)
+		return
 
-func speed_up_with_vip() -> bool:
-if current_state != CallState.WAITING_FOR_TAXI:
-return false
-if not EconomyManager.is_vip or vip_speedup_used:
-return false
-vip_speedup_used = true
-_remaining_eta = max(10.0, _remaining_eta * 0.4)
-waiting_event_triggered.emit("vip_tezlashtirildi", {"new_eta": _remaining_eta})
-return true
+	_remaining_eta -= delta
+	if _remaining_eta <= 0.0:
+		_on_taxi_arrived()
 
 func _maybe_trigger_event() -> void:
-if current_state != CallState.WAITING_FOR_TAXI:
-return
-_remaining_eta = max(0.0, _remaining_eta - EVENT_CHECK_INTERVAL)
-if _remaining_eta <= 0.0:
-_event_timer.stop()
-current_state = CallState.IN_RIDE
-active_call["boarded"] = true
-waiting_event_triggered.emit("taksi_keldi", {"fare": _current_price})
+	if current_state != CallState.WAITING_FOR_TAXI:
+		_event_timer.stop()
+		return
 
-func propose_price_change(new_price: float) -> void:
-if current_state != CallState.WAITING_FOR_TAXI:
-return
-if not is_finite(new_price) or new_price <= _current_price:
-return
-_pending_price = new_price
-current_state = CallState.PRICE_CONFIRM_PENDING
-price_change_proposed.emit(_current_price, _pending_price)
+	var roll := randf()
+	if roll < CANCEL_CHANCE:
+		_trigger_cancellation()
+	elif roll < CANCEL_CHANCE + PRICE_SURGE_CHANCE:
+		_trigger_price_change()
 
-func respond_to_price_change(accepted: bool) -> void:
-if current_state != CallState.PRICE_CONFIRM_PENDING:
-return
-if accepted:
-_current_price = _pending_price
-active_call["fare"] = _current_price
-current_state = CallState.WAITING_FOR_TAXI
-_event_timer.start()
-else:
-cancel_call("yangi_narx_rad_etildi")
+func _trigger_price_change() -> void:
+	var surge_ratio := randf_range(1.1, 1.3)
+	var old_price := _current_price
+	_current_price *= surge_ratio
+	waiting_event_triggered.emit("narx_oshdi", {
+		"old_price": old_price,
+		"new_price": _current_price,
+	})
 
-func finish_call(player_pos: Vector3, radius: float = 14.0) -> bool:
-if current_state != CallState.IN_RIDE or active_call.is_empty() or _payout_sent:
-return false
-if player_pos.distance_to(_destination_position) > max(1.0, radius):
-return false
+func _trigger_cancellation() -> void:
+	call_cancelled.emit("haydovchi_bekor_qildi")
+	_reset_call()
 
-_payout_sent = true
-var fare := max(0.0, _current_price)
-var dist_km := max(0.6, _pickup_position.distance_to(_destination_position) / 1000.0)
-_reset_call()
+func speed_up_with_vip() -> void:
+	if current_state != CallState.WAITING_FOR_TAXI:
+		return
+	if not EconomyManager.is_vip:
+		waiting_event_triggered.emit("vip_kerak", {})
+		return
+	if _vip_speedup_used:
+		return # har chaqiruvda bir marta
+	_vip_speedup_used = true
+	_remaining_eta *= VIP_SPEEDUP_FACTOR
+	waiting_event_triggered.emit("vip_tezlashtirildi", {"new_eta": _remaining_eta})
 
-GameState.register_trip_completed(dist_km)
-GameState.request_payment(fare, "Yo'lovchi chaqiruvi", true)
-call_completed.emit(fare)
-AdManager.maybe_show_interstitial_after_order()
-return true
+func speed_up_with_ad() -> void:
+	if current_state != CallState.WAITING_FOR_TAXI:
+		return
+	AdManager.show_rewarded_ad(AdManager.REWARD_ETA_SPEEDUP)
 
-func cancel_call(reason: String = "bekor_qilindi") -> void:
-if current_state == CallState.IDLE:
-return
-_reset_call()
-call_cancelled.emit(reason)
+func _on_rewarded_ad_completed(ad_type: String) -> void:
+	if ad_type != AdManager.REWARD_ETA_SPEEDUP or current_state != CallState.WAITING_FOR_TAXI:
+		return
+	_remaining_eta = maxf(_remaining_eta - 60.0, 10.0)
+	waiting_event_triggered.emit("reklama_tezlashtirildi", {"new_eta": _remaining_eta})
+
+func _on_taxi_arrived() -> void:
+	current_state = CallState.IDLE
+	_event_timer.stop()
+	set_process(false)
+	taxi_arrived.emit()
+
+	# Yo'lovchi sifatida sayohat tugaganda, bu "virtual to'lov" hisoblanadi
+	# (o'yinchi passajir rolida — demak pul sarflanadi, ishlanmaydi).
+	EconomyManager.subtract_cash(_current_price, "taksi_haqi_passajir")
+
+func cancel_call_by_player() -> void:
+	call_cancelled.emit("o'yinchi_bekor_qildi")
+	_reset_call()
 
 func _reset_call() -> void:
-if _event_timer != null:
-_event_timer.stop()
-current_state = CallState.IDLE
-active_call.clear()
-vip_speedup_used = false
-_current_price = 0.0
-_pending_price = 0.0
-_pickup_position = Vector3.ZERO
-_destination_position = Vector3.ZERO
-_remaining_eta = 0.0
-_payout_sent = false
+	current_state = CallState.IDLE
+	_event_timer.stop()
+	set_process(false)
+	_remaining_eta = 0.0

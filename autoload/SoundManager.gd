@@ -1,49 +1,85 @@
 extends Node
-## SoundManager — xavfsiz AudioStream yuklash va musiqa/SFX boshqaruvi.
+## SoundManager — fon musiqasi va ovoz effektlari.
+## Fayllar topilmasa xato bermaydi (shovqinsiz davom etadi) — bu bilan
+## loyiha ovoz fayllari hali yuklanmagan bo'lsa ham birinchi urinishdayoq ishga tushadi.
+## Tavsiya etilgan manba: freesound.org (CC0 litsenziyali signal/dvigatel/buyurtma ovozlari).
 
-@export var music_volume_db: float = -6.0
-@export var sfx_volume_db: float = 0.0
-@export var muted: bool = false
+var _music_player: AudioStreamPlayer
+var _sfx_players: Array[AudioStreamPlayer] = []
+const SFX_POOL_SIZE := 6
 
-var _stream_cache: Dictionary = {}
+var music_volume: float = 0.6
+var sfx_volume: float = 0.8
+var is_muted: bool = false
+
+const SFX_PATHS := {
+	"engine_idle": "res://assets/audio/engine_idle.ogg",
+	"collision": "res://assets/audio/collision.ogg",
+	"cash_register": "res://assets/audio/cash_register.ogg",
+	"notification": "res://assets/audio/notification.ogg",
+	"order_complete": "res://assets/audio/order_complete.ogg",
+	"fine_siren": "res://assets/audio/fine_siren.ogg",
+}
+
+const MUSIC_PATH := "res://assets/audio/city_ambient_loop.ogg"
 
 func _ready() -> void:
-    if GameState.has_signal("player_fined") and not GameState.player_fined.is_connected(_on_player_fined):
-        GameState.player_fined.connect(_on_player_fined)
-        if GameState.has_signal("payment_requested") and not GameState.payment_requested.is_connected(_on_payment_requested):
-            GameState.payment_requested.connect(_on_payment_requested)
+	_music_player = AudioStreamPlayer.new()
+	_music_player.bus = "Master"
+	add_child(_music_player)
 
-func safe_load_stream(path: String) -> AudioStream:
-    if _stream_cache.has(path):
-        return _stream_cache[path] as AudioStream
-    if path.is_empty() or not ResourceLoader.exists(path):
-        return null
-    var res := ResourceLoader.load(path)
-    if res is AudioStream:
-        _stream_cache[path] = res
-        return res as AudioStream
-    return null
+	for i in range(SFX_POOL_SIZE):
+		var p := AudioStreamPlayer.new()
+		p.bus = "Master"
+		add_child(p)
+		_sfx_players.append(p)
 
-func play_sfx_if_available(player: AudioStreamPlayer, path: String) -> void:
-    if muted or player == null:
-        return
-        var stream := safe_load_stream(path)
-        if stream == null:
-            return
-            player.stream = stream
-            player.volume_db = sfx_volume_db
-            player.play()
+	_start_background_music()
+	_connect_gameplay_signals()
 
-func set_muted(value: bool) -> void:
-    muted = value
-    var bus_idx := AudioServer.get_bus_index("Master")
-    if bus_idx >= 0:
-        AudioServer.set_bus_mute(bus_idx, muted)
+func _start_background_music() -> void:
+	if not ResourceLoader.exists(MUSIC_PATH):
+		return # Fayl hali yuklanmagan — jim o'tkazib yuboriladi
+	var stream: AudioStream = load(MUSIC_PATH)
+	_music_player.stream = stream
+	_music_player.volume_db = linear_to_db(music_volume if not is_muted else 0.0)
+	_music_player.finished.connect(_start_background_music) # loop
+	_music_player.play()
 
-func _on_player_fined(_amount: float, _reason: String) -> void:
-    if muted:
-        return
+func play_sfx(sfx_name: String) -> void:
+	if is_muted:
+		return
+	if not SFX_PATHS.has(sfx_name):
+		return
+	var path: String = SFX_PATHS[sfx_name]
+	if not ResourceLoader.exists(path):
+		return # Fayl hali yuklanmagan — xato bermasdan o'tkazib yuboriladi
 
-func _on_payment_requested(_amount: float, _reason: String, _multiplier_eligible: bool) -> void:
-    if muted:
-        return
+	var player := _get_free_sfx_player()
+	player.stream = load(path)
+	player.volume_db = linear_to_db(sfx_volume)
+	player.play()
+
+func _get_free_sfx_player() -> AudioStreamPlayer:
+	for p in _sfx_players:
+		if not p.playing:
+			return p
+	return _sfx_players[0] # hammasi band bo'lsa, birinchisini qayta ishlatamiz
+
+func set_music_volume(value: float) -> void:
+	music_volume = clamp(value, 0.0, 1.0)
+	if not is_muted:
+		_music_player.volume_db = linear_to_db(music_volume)
+
+func set_sfx_volume(value: float) -> void:
+	sfx_volume = clamp(value, 0.0, 1.0)
+
+func set_muted(muted: bool) -> void:
+	is_muted = muted
+	_music_player.volume_db = linear_to_db(0.0 if muted else music_volume)
+
+func _connect_gameplay_signals() -> void:
+	## O'yin hodisalariga avtomatik ovoz bog'lash.
+	EconomyManager.cash_changed.connect(func(_amount): play_sfx("cash_register"))
+	GameState.player_fined.connect(func(_amount, _reason): play_sfx("fine_siren"))
+	GameState.notification_requested.connect(func(_text, _dur): play_sfx("notification"))

@@ -10,18 +10,18 @@ var target: Node3D = null
 @export var look_at_offset: Vector3 = Vector3(0, 1.2, 0)
 
 func _ready() -> void:
-current = true
+	current = true
 
 func _process(delta: float) -> void:
-if target == null or not is_instance_valid(target):
-return
+	if target == null or not is_instance_valid(target):
+		return
 
-var basis := target.global_transform.basis
-var desired_position: Vector3 = target.global_position \
-+ basis.z * offset.z \
-+ Vector3(0, offset.y, 0) \
-+ basis.x * offset.x
+	var basis := target.global_transform.basis
+	var desired_position: Vector3 = target.global_position \
+		+ basis.z * offset.z \
+		+ Vector3(0, offset.y, 0) \
+		+ basis.x * offset.x
 
-var lerp_weight: float = clamp(follow_speed * delta, 0.0, 1.0)
-global_position = global_position.lerp(desired_position, lerp_weight)
-look_at(target.global_position + look_at_offset, Vector3.UP)
+	var lerp_weight: float = clamp(follow_speed * delta, 0.0, 1.0)
+	global_position = global_position.lerp(desired_position, lerp_weight)
+	look_at(target.global_position + look_at_offset, Vector3.UP)

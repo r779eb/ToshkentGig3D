@@ -1,123 +1,156 @@
 extends Node
-## CourierDeliveryMode — tezkor dostavka, harorat nazorati va to'qnashuv qayta ishlash.
+## CourierDeliveryMode — ovqat/yuk dostavkasi: buyurtma ro'yxati,
+## issiqlik shkalasi, zarba/ag'darilish nazorati, transport bosqichlari.
 
-const VEHICLE_TIER_NAMES := {
-0: "Skuter",
-1: "Yengil",
-2: "Furgon",
-}
-
-const IMPACT_DAMAGE_THRESHOLD := 8.0
-const COLLISION_COOLDOWN_SEC := 0.75
-
+signal order_list_updated(orders: Array)
 signal order_picked_up(order_id: String)
-signal delivery_completed(order_id: String, payout: float)
+signal order_delivered(order_id: String, payout: float, quality_bonus: float)
 signal order_spoiled(order_id: String, reason: String)
-signal vehicle_tier_changed(tier_name: String)
+signal vehicle_tier_changed(new_tier: String)
+signal impact_registered(order_id: String, damage_to_quality: float)
+
+enum VehicleTier { SCOOTER, CHEAP_CAR, CARGO_CAR }
 
 var is_active: bool = false
-var current_vehicle_tier: int = 0
+var current_vehicle_tier: int = VehicleTier.SCOOTER
+
 var _active_orders: Array[Dictionary] = []
-var _collision_cd: float = 0.0
+var player_ref: Node3D = null
+var _last_player_position: Vector3
+
+const MAX_ACTIVE_ORDERS := 3
+const BASE_PAYOUT_PER_ORDER := 25000.0
+const TEMPERATURE_DECAY_PER_SEC := 0.8 # har soniyada necha % issiqlik yo'qoladi
+const MIN_ACCEPTABLE_TEMPERATURE := 40.0 # shundan past bo'lsa mijoz norozi
+const IMPACT_DAMAGE_THRESHOLD := 8.0 # m/s tezlikdagi to'satdan to'xtash
+
+const VEHICLE_TIER_NAMES := {
+	VehicleTier.SCOOTER: "skuter",
+	VehicleTier.CHEAP_CAR: "arzon_mashina",
+	VehicleTier.CARGO_CAR: "yukxonali_mashina",
+}
+
+const VEHICLE_TIER_CAPACITY := {
+	VehicleTier.SCOOTER: 1,
+	VehicleTier.CHEAP_CAR: 2,
+	VehicleTier.CARGO_CAR: 4,
+}
 
 func _ready() -> void:
-if GameState.has_signal("mode_changed") and not GameState.mode_changed.is_connected(_on_mode_changed):
-GameState.mode_changed.connect(_on_mode_changed)
+	GameState.mode_changed.connect(_on_mode_changed)
+	AdManager.rewarded_ad_completed.connect(_on_rewarded_ad_completed)
+	set_process(true)
 
 func _on_mode_changed(new_mode: int, _old_mode: int) -> void:
-is_active = (new_mode == GameState.Mode.COURIER)
-if is_active and _active_orders.is_empty():
-call_deferred("_generate_initial_orders")
+	is_active = (new_mode == GameState.Mode.COURIER)
+	if is_active and _active_orders.is_empty():
+		call_deferred("_generate_initial_orders")
+
+## +30 soniya: olingan buyurtmalarning 30 soniyalik issiqligi qaytariladi.
+func _on_rewarded_ad_completed(ad_type: String) -> void:
+	if ad_type != AdManager.REWARD_EXTRA_TIME or not is_active:
+		return
+	for order in _active_orders:
+		if order["is_picked_up"]:
+			order["temperature"] = minf(100.0, order["temperature"] + TEMPERATURE_DECAY_PER_SEC * AdManager.EXTRA_TIME_BONUS)
+	GameState.notification_requested.emit("Buyurtmaga +30 soniya qo'shildi!", 2.0)
+
+func has_picked_up_order() -> bool:
+	return _active_orders.any(func(o): return o["is_picked_up"])
+
+func set_player_reference(player: Node3D) -> void:
+	player_ref = player
+	if player_ref:
+		_last_player_position = player_ref.global_position
 
 func set_vehicle_tier(tier: int) -> void:
-if not VEHICLE_TIER_NAMES.has(tier):
-push_warning("Noto'g'ri vehicle tier: %d" % tier)
-return
-current_vehicle_tier = tier
-vehicle_tier_changed.emit(VEHICLE_TIER_NAMES[tier])
-
-func _generate_initial_orders() -> void:
-_active_orders = [
-{
-"id": "ord_1",
-"pickup": Vector3(20.0, 0.0, 15.0),
-"dropoff": Vector3(140.0, 0.0, -90.0),
-"payout": 95.0,
-"picked_up": false,
-"temperature": 100.0,
-}
-]
+	current_vehicle_tier = tier
+	vehicle_tier_changed.emit(VEHICLE_TIER_NAMES[tier])
 
 func _process(delta: float) -> void:
-if _collision_cd > 0.0:
-_collision_cd = max(0.0, _collision_cd - delta)
+	if not is_active:
+		return
+	_update_temperatures(delta)
 
-# Rejimdan chiqilganda ham harorat sekin kamayishi uchun background decay.
-var decay_rate := 1.4 if is_active else 0.35
-for i in range(_active_orders.size() - 1, -1, -1):
-var order: Dictionary = _active_orders[i]
-if not order.get("picked_up", false):
-continue
-var temp := float(order.get("temperature", 100.0)) - decay_rate * delta
-order["temperature"] = temp
-_active_orders[i] = order
-if temp <= 0.0:
-var oid: String = str(order.get("id", ""))
-_active_orders.remove_at(i)
-order_spoiled.emit(oid, "sovub_qoldi")
+func _generate_initial_orders() -> void:
+	var capacity: int = VEHICLE_TIER_CAPACITY[current_vehicle_tier]
+	var count: int = min(capacity, MAX_ACTIVE_ORDERS)
+	for i in range(count):
+		_add_new_order()
+	order_list_updated.emit(_active_orders)
 
-func on_player_collision(impact_severity: float) -> void:
-if _collision_cd > 0.0 or impact_severity < IMPACT_DAMAGE_THRESHOLD:
-return
-_collision_cd = COLLISION_COOLDOWN_SEC
-var temp_drop := impact_severity * 0.5
-for i in range(_active_orders.size() - 1, -1, -1):
-var order: Dictionary = _active_orders[i]
-if not order.get("picked_up", false):
-continue
-var temp := float(order.get("temperature", 100.0)) - temp_drop
-order["temperature"] = temp
-_active_orders[i] = order
-if temp <= 0.0:
-var oid: String = str(order.get("id", ""))
-_active_orders.remove_at(i)
-order_spoiled.emit(oid, "sovub_qoldi")
+func _add_new_order() -> void:
+	var order := {
+		"id": "order_%d_%d" % [Time.get_ticks_msec(), _active_orders.size()],
+		"pickup_pos": Vector3(randf_range(-80, 80), 0, randf_range(-80, 80)),
+		"dropoff_pos": Vector3(randf_range(-80, 80), 0, randf_range(-80, 80)),
+		"temperature": 100.0,
+		"is_picked_up": false,
+		"is_fragile": randf() < 0.3,
+		"payout": BASE_PAYOUT_PER_ORDER * randf_range(0.8, 1.5),
+	}
+	_active_orders.append(order)
 
-func pickup_order(order_id: String, player_pos: Vector3, radius: float = 12.0) -> bool:
-for i in range(_active_orders.size()):
-var order: Dictionary = _active_orders[i]
-if str(order.get("id", "")) != order_id:
-continue
-if order.get("picked_up", false):
-return false
-var pickup: Vector3 = order["pickup"]
-if player_pos.distance_to(pickup) > max(1.0, radius):
-return false
-order["picked_up"] = true
-_active_orders[i] = order
-order_picked_up.emit(order_id)
-return true
-return false
+func pickup_order(order_id: String) -> void:
+	for order in _active_orders:
+		if order["id"] == order_id and not order["is_picked_up"]:
+			order["is_picked_up"] = true
+			order_picked_up.emit(order_id)
+			return
 
-func check_dropoff_proximity(order_id: String, player_pos: Vector3, radius: float = 14.0) -> bool:
-for i in range(_active_orders.size()):
-var order: Dictionary = _active_orders[i]
-if str(order.get("id", "")) != order_id:
-continue
-if not order.get("picked_up", false):
-return false
-var dropoff: Vector3 = order["dropoff"]
-if player_pos.distance_to(dropoff) > max(1.0, radius):
-return false
+func check_dropoff_proximity(player_position: Vector3) -> void:
+	if not is_active:
+		return
+	for order in _active_orders.duplicate():
+		if not order["is_picked_up"]:
+			continue
+		if player_position.distance_to(order["dropoff_pos"]) <= 5.0:
+			_deliver_order(order)
 
-var payout := float(order.get("payout", 50.0))
-var pickup: Vector3 = order["pickup"]
-var dist_km := max(0.4, pickup.distance_to(dropoff) / 1000.0)
-_active_orders.remove_at(i)
+func _deliver_order(order: Dictionary) -> void:
+	if order["temperature"] < MIN_ACCEPTABLE_TEMPERATURE:
+		order_spoiled.emit(order["id"], "sovub_qoldi")
+		GameState.adjust_reputation(-4)
+		_active_orders.erase(order)
+		_refill_orders_if_needed()
+		return
 
-GameState.register_trip_completed(dist_km)
-GameState.request_payment(payout, "Dostavka buyurtmasi", true)
-delivery_completed.emit(order_id, payout)
-AdManager.maybe_show_interstitial_after_order()
-return true
-return false
+	var quality_bonus: float = (order["temperature"] / 100.0) * 0.2 * order["payout"]
+	var total_payout: float = order["payout"] + quality_bonus
+
+	GameState.request_payment(total_payout, "dostavka_buyurtmasi")
+	GameState.adjust_reputation(1)
+	AdManager.maybe_show_interstitial_after_order()
+
+	order_delivered.emit(order["id"], total_payout, quality_bonus)
+	_active_orders.erase(order)
+	_refill_orders_if_needed()
+
+func _refill_orders_if_needed() -> void:
+	var capacity: int = VEHICLE_TIER_CAPACITY[current_vehicle_tier]
+	if _active_orders.size() < min(capacity, MAX_ACTIVE_ORDERS):
+		_add_new_order()
+	order_list_updated.emit(_active_orders)
+
+func _update_temperatures(delta: float) -> void:
+	for order in _active_orders:
+		if order["is_picked_up"]:
+			order["temperature"] = max(0.0, order["temperature"] - TEMPERATURE_DECAY_PER_SEC * delta)
+
+func _on_player_collision(impact_force: float) -> void:
+	if not is_active:
+		return
+	if impact_force < IMPACT_DAMAGE_THRESHOLD:
+		return
+
+	for order in _active_orders:
+		if not order["is_picked_up"]:
+			continue
+		var damage := impact_force * 0.5
+		if order["is_fragile"]:
+			damage *= 2.0
+		order["temperature"] = max(0.0, order["temperature"] - damage)
+		impact_registered.emit(order["id"], damage)
+
+func get_active_orders() -> Array[Dictionary]:
+	return _active_orders

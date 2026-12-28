@@ -1,73 +1,107 @@
 extends Node3D
-## PoliceRadarManager — tezlik va qizil chiroq nazorati (alohida cooldown bilan).
+## PoliceRadarManager — radar nuqtalari va svetofor (qizil chiroq) orqali
+## tezlik/qoida buzilishini aniqlab, GameState.apply_fine() chaqiradi.
 
-@export var speed_limit_kmh: float = 65.0
-@export var radar_radius: float = 35.0
-@export var speeding_fine: float = 150.0
-@export var red_light_fine: float = 200.0
-@export var per_violation_cooldown: float = 15.0
+signal violation_detected(violation_type: String, fine_amount: float)
 
+@export var speed_limit_kmh: float = 60.0
+@export var radar_check_interval: float = 1.0
+@export var red_light_fine: float = 150000.0
+@export var speeding_fine_base: float = 80000.0
+
+var _radar_points: Array[Vector3] = []
+var _traffic_lights: Array[Dictionary] = [] # {"position": Vector3, "is_red": bool}
+var _check_timer: Timer
 var player_ref: Node3D = null
-var red_light_active: bool = false
-var stop_line_z: float = 0.0
 
-var _inside_radar: bool = false
-var _last_player_z: float = 0.0
-var _speed_cooldown: float = 0.0
-var _red_light_cooldown: float = 0.0
+const RADAR_DETECTION_RADIUS := 8.0
+const RED_LIGHT_DETECTION_RADIUS := 6.0
+const VIOLATION_COOLDOWN := 5.0
+
+var _last_violation_time: float = -999.0
+
+func _ready() -> void:
+	_check_timer = Timer.new()
+	_check_timer.wait_time = radar_check_interval
+	_check_timer.autostart = true
+	_check_timer.timeout.connect(_check_violations)
+	add_child(_check_timer)
+
+	_generate_default_radar_points()
+	_generate_default_traffic_lights()
+
+func set_player_reference(player: Node3D) -> void:
+	player_ref = player
+
+func _generate_default_radar_points() -> void:
+	_radar_points = [
+		Vector3(40, 0, 0),
+		Vector3(-40, 0, 40),
+		Vector3(0, 0, -60),
+		Vector3(80, 0, 80),
+	]
+
+func _generate_default_traffic_lights() -> void:
+	_traffic_lights = [
+		{"position": Vector3(20, 0, 20), "is_red": true, "timer": 0.0},
+		{"position": Vector3(-20, 0, -20), "is_red": false, "timer": 0.0},
+	]
+	set_process(true)
 
 func _process(delta: float) -> void:
-if _speed_cooldown > 0.0:
-_speed_cooldown = max(0.0, _speed_cooldown - delta)
-if _red_light_cooldown > 0.0:
-_red_light_cooldown = max(0.0, _red_light_cooldown - delta)
-_check_violations()
+	_update_traffic_lights(delta)
+
+func _update_traffic_lights(delta: float) -> void:
+	for light in _traffic_lights:
+		light["timer"] += delta
+		if light["timer"] >= 10.0: # har 10 soniyada rang almashadi
+			light["timer"] = 0.0
+			light["is_red"] = not light["is_red"]
 
 func _check_violations() -> void:
-if player_ref == null or not is_instance_valid(player_ref):
-return
+	if player_ref == null:
+		return
+	if not is_instance_valid(player_ref):
+		return
+	if Time.get_ticks_msec() / 1000.0 - _last_violation_time < VIOLATION_COOLDOWN:
+		return
 
-var dist := player_ref.global_position.distance_to(global_position)
-var currently_inside := dist <= radar_radius
-if currently_inside and not _inside_radar:
-_last_player_z = player_ref.global_position.z
-_inside_radar = currently_inside
+	_check_speeding()
+	_check_red_light_running()
 
-if not currently_inside:
-return
+func _check_speeding() -> void:
+	if not player_ref.has_method("get_speed_kmh"):
+		return
+	var current_speed: float = player_ref.call("get_speed_kmh")
+	if current_speed <= speed_limit_kmh:
+		return
 
-var speed_kmh := _get_player_speed_kmh()
-_check_speeding(speed_kmh)
-_check_red_light_running(speed_kmh)
-_last_player_z = player_ref.global_position.z
+	for radar_pos in _radar_points:
+		if player_ref.global_position.distance_to(radar_pos) <= RADAR_DETECTION_RADIUS:
+			var excess := current_speed - speed_limit_kmh
+			var fine := speeding_fine_base + (excess * 1000.0)
+			_apply_violation("tezlik_buzilishi", fine)
+			return
 
-func _get_player_speed_kmh() -> float:
-if player_ref.has_method("get_speed_kmh"):
-return float(player_ref.call("get_speed_kmh"))
-if player_ref is CharacterBody3D:
-return (player_ref as CharacterBody3D).velocity.length() * 3.6
-return 0.0
+func _check_red_light_running() -> void:
+	if not player_ref.has_method("get_speed_kmh"):
+		return
+	var current_speed: float = player_ref.call("get_speed_kmh")
+	if current_speed < 5.0:
+		return # to'xtab turibdi — qoida buzmayapti
 
-func _check_speeding(speed_kmh: float) -> void:
-if _speed_cooldown > 0.0:
-return
-if speed_kmh > speed_limit_kmh:
-_speed_cooldown = per_violation_cooldown
-GameState.apply_fine(speeding_fine, "Radar tezlik (%.0f km/h)" % speed_kmh)
-_penalize_reputation(-3)
-GameState.notification_requested.emit("Radar! Tezlik jarimasi: %.0f" % speeding_fine, 2.5)
+	for light in _traffic_lights:
+		if not light["is_red"]:
+			continue
+		if player_ref.global_position.distance_to(light["position"]) <= RED_LIGHT_DETECTION_RADIUS:
+			_apply_violation("qizil_chiroq", red_light_fine)
+			return
 
-func _check_red_light_running(speed_kmh: float) -> void:
-if _red_light_cooldown > 0.0 or not red_light_active:
-return
-var current_z := player_ref.global_position.z
-var crossed_stop_line := (_last_player_z < stop_line_z and current_z >= stop_line_z) or (_last_player_z > stop_line_z and current_z <= stop_line_z)
-if crossed_stop_line and speed_kmh > 8.0:
-_red_light_cooldown = per_violation_cooldown
-GameState.apply_fine(red_light_fine, "Qizil chiroqdan o'tish")
-_penalize_reputation(-3)
-GameState.notification_requested.emit("Qizil chiroq! Jarima: %.0f" % red_light_fine, 2.5)
-
-func _penalize_reputation(delta_rep: int) -> void:
-if GameState.has_method("adjust_reputation"):
-GameState.call("adjust_reputation", delta_rep)
+func _apply_violation(violation_type: String, fine: float) -> void:
+	_last_violation_time = Time.get_ticks_msec() / 1000.0
+	violation_detected.emit(violation_type, fine)
+	GameState.apply_fine(fine, violation_type)
+	GameState.adjust_reputation(-3)
+	GameState.notification_requested.emit(
+		"Qoida buzildi: %s — jarima %d so'm" % [violation_type, int(fine)], 3.0
+	)

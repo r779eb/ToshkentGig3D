@@ -1,43 +1,95 @@
-name: Build Android APK (Godot 4.2.2)
+name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.2.2"
+  EXPORT_NAME: "ToshkentGig3D"
 
 jobs:
   export-android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Godot 4.2.2 and Android export templates
-        uses: chickensoft-games/setup-godot@v2
+      - uses: actions/setup-java@v4
         with:
-          version: 4.2.2
-          mono: false
-          export-templates: true
+          distribution: temurin
+          java-version: "17"
 
-      - name: Prepare build directory
-        run: mkdir -p build
+      - name: Download Godot + export templates
+        run: |
+          mkdir -p /tmp/godot && cd /tmp/godot
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          wget -q $base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          wget -q $base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz -d templates_zip
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          cp -r templates_zip/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
 
-      - name: Import project resources (headless)
-        run: godot --headless --import --quit
+      - uses: android-actions/setup-android@v3
 
-      - name: Generate temporary debug keystore
+      - name: Install Android build tools
+        run: sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Prepare signing keys
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          # Kalitlar repo papkasidan tashqarida saqlanadi.
+          debug="$RUNNER_TEMP/debug.keystore"
+          keytool -genkeypair -keystore "$debug" -alias androiddebugkey -keyalg RSA \
+            -keysize 2048 -validity 10000 -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$debug"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "BUILD_MODE=release"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$KEY_ALIAS"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::Release kaliti yo'q. Faqat test (debug) APK yig'iladi."
+            {
+              echo "BUILD_MODE=debug"
+              echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$debug"
+              echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+              echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Import project
+        run: /tmp/godot/godot --headless --path . --import
+
+      - name: Export APK
         run: |
           mkdir -p build
-          keytool -genkeypair -v -keystore build/debug.keystore \
-            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US"
+          /tmp/godot/godot --headless --path . --export-$BUILD_MODE "Android" build/${EXPORT_NAME}-$BUILD_MODE.apk
 
-      - name: Export Android APK (debug/test)
-        run: godot --headless --export-debug "Android" build/ToshkentGig3D.apk
-
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ToshkentGig3D-android-apk
-          path: build/ToshkentGig3D.apk
+          name: ${{ env.EXPORT_NAME }}-apk
+          path: build/*.apk
+          if-no-files-found: error

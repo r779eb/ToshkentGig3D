@@ -1,69 +1,68 @@
 extends Node
-## DailyRewardManager — 7 kunlik mukofot, validatsiya va darhol saqlash.
+## DailyRewardManager — kunlik ketma-ket kirish uchun bonus.
+## O'yinchini har kuni qaytarib turish (retention) va reklama ko'rsatish
+## imkoniyatini oshirish uchun mo'ljallangan.
 
-signal daily_reward_claimed(day: int, coins_amount: int)
+signal daily_reward_available(day_index: int, reward_coins: int)
+signal daily_reward_claimed(day_index: int, reward_coins: int)
 
-const REWARD_TABLE := [100, 150, 200, 300, 400, 550, 800]
+const SAVE_KEY_LAST_CLAIM := "last_claim_unix"
+const SAVE_KEY_STREAK := "streak_day"
 const SECONDS_PER_DAY := 86400
 
-var _streak_day: int = 0
+## 7 kunlik aylanma mukofot jadvali (Coins). 7-kundan keyin qaytadan 1-kundan boshlanadi.
+const REWARD_TABLE := [50, 75, 100, 150, 200, 300, 500]
+
 var _last_claim_unix: int = 0
-var _reward_ready: bool = true
+var _streak_day: int = 0 # 0..6 — REWARD_TABLE indeksi
+var _reward_ready: bool = false
+var _last_seen_unix: int = 0 # soat orqaga surilganini aniqlash uchun
 
 func _ready() -> void:
-    _refresh_reward_ready()
+	call_deferred("_check_availability")
 
-func _refresh_reward_ready() -> void:
-    if _last_claim_unix <= 0:
-        _reward_ready = true
-        return
-    var now := int(Time.get_unix_time_from_system())
-    _reward_ready = (now - _last_claim_unix) >= SECONDS_PER_DAY
+func _check_availability() -> void:
+	var now := int(Time.get_unix_time_from_system())
+	# 5 daqiqagacha farq (tarmoq vaqti tuzatilishi) kechiriladi.
+	if now + 300 < _last_seen_unix:
+		_reward_ready = false
+		return
+	_last_seen_unix = maxi(_last_seen_unix, now)
 
-func can_claim_today() -> bool:
-    _refresh_reward_ready()
-    return _reward_ready
+	var elapsed := now - _last_claim_unix
+	_reward_ready = _last_claim_unix == 0 or elapsed >= SECONDS_PER_DAY
+	if _last_claim_unix > 0 and elapsed >= 2 * SECONDS_PER_DAY:
+		_streak_day = 0 # 48 soatdan ko'p o'tdi, ketma-ketlik uzildi
+	if _reward_ready:
+		daily_reward_available.emit(_streak_day + 1, REWARD_TABLE[_streak_day])
 
-func claim_reward() -> bool:
-    _refresh_reward_ready()
-    if not _reward_ready:
-        return false
+func is_reward_ready() -> bool:
+	_check_availability()
+	return _reward_ready
 
-        if _streak_day < 0 or _streak_day >= REWARD_TABLE.size():
-            _streak_day = 0
-
-            var reward: int = REWARD_TABLE[_streak_day]
-            var day_number: int = _streak_day + 1
-
-            EconomyManager.add_coins(reward)
-            daily_reward_claimed.emit(day_number, reward)
-
-            _last_claim_unix = int(Time.get_unix_time_from_system())
-            _streak_day = (_streak_day + 1) % REWARD_TABLE.size()
-            _reward_ready = false
-
-            if Engine.has_singleton("SaveManager") or SaveManager != null:
-                if SaveManager.has_method("save_game"):
-                    SaveManager.call("save_game")
-                    return true
+func claim_reward() -> void:
+	_check_availability()
+	if not _reward_ready:
+		return
+	var reward: int = REWARD_TABLE[_streak_day]
+	var day_number := _streak_day + 1
+	_last_claim_unix = int(Time.get_unix_time_from_system())
+	_streak_day = (_streak_day + 1) % REWARD_TABLE.size()
+	_reward_ready = false
+	EconomyManager.add_coins(reward)
+	SaveManager.save_game() # darhol saqlanadi
+	daily_reward_claimed.emit(day_number, reward)
 
 func get_save_snapshot() -> Dictionary:
-    return {
-    "streak_day": _streak_day,
-    "last_claim_unix": _last_claim_unix,
-    }
+	return {
+		SAVE_KEY_LAST_CLAIM: _last_claim_unix,
+		SAVE_KEY_STREAK: _streak_day,
+		"last_seen_unix": _last_seen_unix,
+	}
 
 func load_save_snapshot(data: Dictionary) -> void:
-    var raw_day = data.get("streak_day", data.get("current_streak", 0))
-    if typeof(raw_day) == TYPE_INT or typeof(raw_day) == TYPE_FLOAT:
-        _streak_day = clamp(int(raw_day), 0, REWARD_TABLE.size() - 1)
-    else:
-        _streak_day = 0
+	_last_claim_unix = maxi(0, int(data.get(SAVE_KEY_LAST_CLAIM, 0)))
+	_streak_day = clampi(int(data.get(SAVE_KEY_STREAK, 0)), 0, REWARD_TABLE.size() - 1)
+	_last_seen_unix = int(data.get("last_seen_unix", _last_claim_unix))
+	_check_availability() # darhol: HUD oynani eski holatda ko'rsatmasin
 
-        var raw_ts = data.get("last_claim_unix", 0)
-        if typeof(raw_ts) == TYPE_INT or typeof(raw_ts) == TYPE_FLOAT:
-            _last_claim_unix = max(0, int(raw_ts))
-        else:
-            _last_claim_unix = 0
-
-            _refresh_reward_ready()

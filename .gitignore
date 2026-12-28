@@ -1,25 +1,19 @@
-# Godot generated files
+# Godot
 .godot/
 .import/
 export.cfg
 export_credentials.cfg
 
-# Build outputs
+# Build chiqishlari
 build/
 *.apk
 *.aab
 
-# Android signing
+# Keystore (maxfiy!)
 keystore/
 *.keystore
 *.jks
 
-# Gradle
-.gradle/
-android/.gradle/
-
-# IDE and OS
+# Termux/OS
 .DS_Store
 *.tmp
-.idea/
-.vscode/
