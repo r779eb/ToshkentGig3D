@@ -36,6 +36,9 @@ jobs:
           cp -r templates_zip/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
 
       - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: platform-tools
 
       - name: Install Android build tools
         run: sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
